@@ -4,15 +4,9 @@
 
 ### Fill in the Frames Seamlessly — AI/ML optical-flow temporal interpolation of geostationary satellite imagery
 
-[![CI](https://github.com//actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-[![Web: Vite + React + TS](https://img.shields.io/badge/web-Vite%20%2B%20React%20%2B%20TS-646cff.svg)](web/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](pyproject.toml)
-[![Tests: 173 passed](https://img.shields.io/badge/tests-173%20passed%20·%201%20skipped-success.svg)](tests/)
-
 *Train on the world's densest geostationary TIR feed (GOES-19, 10 min) → deploy on INSAT-3DS/3DR (30 min).*
 
-[Quickstart](#quickstart) · [Architecture](ARCHITECTURE.md) · [Contracts](CONTRACTS.md) · [Model Card](MODEL_CARD.md) · [Results](RESULTS.md) · [Research](research/)
+[Pre-SETUP](SETUP.md) [Quickstart](#quickstart) · [Architecture](ARCHITECTURE.md) · [Contracts](CONTRACTS.md) · [Model Card](MODEL_CARD.md) · [Results](RESULTS.md) · [Research](research/)
 
 </div>
 
