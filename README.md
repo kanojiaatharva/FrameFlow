@@ -1,263 +1,352 @@
-<div align="center">
-
 # FrameFlow
 
-### Fill in the Frames Seamlessly — AI/ML optical-flow temporal interpolation of geostationary satellite imagery
+AI-powered temporal frame interpolation for satellite imagery using pretrained RIFE, with confidence visualization and quantitative evaluation.
 
-*Train on the world's densest geostationary TIR feed (GOES-19, 10 min) → deploy on INSAT-3DS/3DR (30 min).*
+FrameFlow takes two observations:
 
-[Pre-SETUP](SETUP.md) [Quickstart](#quickstart) · [Architecture](ARCHITECTURE.md) · [Contracts](CONTRACTS.md) · [Model Card](MODEL_CARD.md) · [Results](RESULTS.md) · [Research](research/)
+    T0 + T2
+       ↓
+    RIFE HDv3
+       ↓
+    Intermediate Frame (T1 ≈ T0.5)
+       ↓
+    Confidence Proxy
+       ↓
+    Quantitative Evaluation
 
-</div>
+## 1. Overview
 
----
+Satellites observe the Earth at discrete time intervals, which can leave temporal gaps between observations. FrameFlow investigates whether pretrained video frame-interpolation techniques can reconstruct an intermediate satellite observation from two surrounding observations.
 
-## The problem
+The system uses pretrained RIFE HDv3 to estimate the visual transformation between two satellite frames. It is evaluated on GOES-16 imagery using both RGB composites and calibrated ABI Band 13 infrared observations.
 
-Geostationary weather satellites trade temporal resolution for permanence: **INSAT-3DS/3DR**
-deliver a full-disk Thermal-IR (TIR1, 10.8 µm) frame only every **~30 minutes**, yet cyclone
-eyewalls, convective initiation, squall lines, wildfire fronts and flash floods evolve
-meaningfully *inside* that gap. Launching more satellites is expensive; **synthesizing the
-missing frames with AI is not.**
+The goal is to demonstrate whether temporal interpolation can provide useful intermediate imagery for applications such as weather-system monitoring, satellite-data analysis, and disaster-response research.
 
-FrameFlow takes two consecutive brightness-temperature frames (e.g. 00:00 and 00:20) and
-synthesizes the intermediate frame(s) (e.g. 00:10) with an **optical-flow video-interpolation
-model**, densifying cadence **30 → 15 → 7.5 min** without new hardware — then *proves* the
-result is physically faithful with a rigorous, multi-satellite validation suite and an
-interactive ground-truth-vs-interpolated mission-control dashboard.
+FrameFlow is a research prototype, not an operational weather forecasting or disaster-warning system.
 
-## The workflow: train on GOES, deploy on INSAT
+## Why It Matters
 
+Satellite observations are valuable for monitoring rapidly changing weather systems, but observations are separated by time. FrameFlow explores whether the information between two observations can be reconstructed using deep-learning-based frame interpolation.
+
+A successful system could provide a more continuous visual representation of evolving cloud and storm structures without requiring an additional satellite observation.
+
+Potential applications include:
+
+- More continuous monitoring of rapidly evolving weather systems
+- Visualization of storm and cloud evolution
+- Supporting satellite-data analysis and research
+- Providing additional temporal context for disaster-response analysts
+
+These are potential applications. The current prototype demonstrates interpolation capability rather than operational decision-making.
+
+## 2. Key Features
+
+- RIFE HDv3 temporal interpolation
+- Learned optical-flow-based frame interpolation
+- PyTorch/CUDA inference
+- CPU fallback
+- Satellite image preprocessing
+- GOES-16 RGB evaluation
+- GOES-16 ABI Band 13 evaluation
+- Interpolation confidence proxy
+- MAE/RMSE/PSNR/SSIM evaluation
+- Linear interpolation baseline
+- FastAPI backend
+- React/Vite frontend
+- Browser E2E testing
+- Evaluation artifacts
+- Reproducible evaluation reports
+
+## 3. System Architecture
+
+```mermaid
+graph TD
+    A[React frontend] --> B[FastAPI backend]
+    B --> C[preprocessing]
+    C --> D[RIFE HDv3]
+    D --> E[confidence proxy]
+    E --> F[generated frame]
+    F --> G[evaluation / visualization]
 ```
-   DENSE training feed                 LEARN motion + in-betweening            OPERATIONAL target
- ┌──────────────────────┐            ┌───────────────────────────┐          ┌─────────────────────┐
- │ GOES-19 ABI C13 10min│  ───────►  │  RIFE / IFNet (intermediate│ ──fine── │ INSAT-3DS/3DR TIR1   │
- │ Himawari-9 B13 10min │   triplets │  optical flow, arbitrary t)│   tune   │ 30min → 15 → 7.5 min │
- │ GK-2A AMI IR105 10min│            │  + 40-method validation    │          │ 15-min animations    │
- └──────────────────────┘            └───────────────────────────┘          └─────────────────────┘
+
+**Band-13 Thermodynamic Pipeline:**
+```mermaid
+graph TD
+    A[GOES-16 ABI CMI] --> B[calibrated brightness temperature]
+    B --> C[fixed 180–330 K normalization]
+    C --> D[single channel replicated to 3 channels for compatibility with pretrained RIFE]
+    D --> E[RIFE HDv3]
+    E --> F[denormalized brightness-temperature prediction]
+    F --> G[physical-domain evaluation]
 ```
 
-The primary engine is **RIFE / Practical-RIFE (IFNet)** — fast, MIT-licensed, natively
-arbitrary-time, ~10 M params — fine-tuned on single-channel brightness temperature, then
-deployed and domain-adapted on INSAT TIR1. Comparators (EMA-VFI, IFRNet, Super-SloMo, FILM)
-and classical/persistence baselines are all in-repo.
+*(Explicitly, RIFE's architecture was NOT modified).*
 
----
+## 4. Repository Structure
 
-## Quickstart
+```text
+FrameFlow/
+├── backend/
+├── data/
+├── docs/
+├── frontend/
+├── ml/
+├── models/
+├── outputs/
+├── tests/
+├── implementation_plan.md
+├── task.md
+├── requirements.txt
+└── README.md
+```
 
+Large datasets, model weights and generated outputs are intentionally excluded through `.gitignore`.
+
+## 5. Environment
+
+Verified environment specifications:
+- Python 3.12.10
+- PyTorch 2.5.1+cu121
+- CUDA available
+- NVIDIA GeForce RTX 4070 Laptop GPU
+
+*(CPU fallback engages automatically when CUDA is unsupported).*
+
+*(Node/npm versions dynamically mapped through the frontend execution).*
+
+## 6. Installation
+
+Clone:
 ```bash
-# 1) Install everything (core + ml + geo + viz + serve + dev).
-make install-all
-
-# 2) Run the FULL real end-to-end demo on synthetic data:
-#    synthetic Zarr cube → TripletDataset → train IFNet (CPU) → interpolate (.nc) →
-#    validate vs withheld truth (fixed-K metrics) → 40-method cross-val →
-#    precompute web artifacts (manifest + per-frame WebP + tiles + videos + flow), and
-#    assert the manifest passes validate_manifest.  ~45 s on CPU.
-make demo
-
-# 3) Launch the dashboard (it ships a REAL precomputed scene under web/public/data/demo-0001).
-cd web && npm install && npm run dev          # → http://localhost:5173
+git clone <repository-url>
+cd FrameFlowV1
 ```
 
-To embed a fresh real scene from your own `make demo` run into the dashboard:
-
+Python virtual environment:
 ```bash
-make demo && python scripts/embed_demo_scene.py   # writes web/public/data/demo-0001/
+python -m venv .venv
+.\.venv\Scripts\activate   # For Windows
+# source .venv/bin/activate # For Linux/Mac
 ```
 
-Lighter paths:
-
+Dependency installation:
 ```bash
-make synth     # just materialize the synthetic cube + demo .nc triplet
-make test      # pytest (173 passed / 1 skipped, fully offline)
-make lint      # ruff
-cd web && npm run mock   # regenerate the synthetic MOCK dashboard scenes (no Python)
+pip install -r requirements.txt
 ```
 
-> **Threading note.** Python/pytest runs cap BLAS/OMP/torch thread pools
-> (`OMP_NUM_THREADS=2 …`) so the demo/tests never oversubscribe the CPU; the Makefile and CI
-> already set this.
+RIFE model weights placement:
+Place downloaded weights into `models/rife/`. Model weights are excluded from Git. See `docs/REPRODUCIBILITY.md`.
 
----
-
-## Real demo metrics
-
-Reproducible via `make demo` — a tiny IFNet trained briefly on **synthetic** data on CPU,
-validated on **withheld true middle frames** vs classical baselines. All full-reference
-metrics use the **fixed Kelvin `data_range`** (P1, 180–320 K); per-image min/max is forbidden.
-These are integration/sanity numbers (see the honest caveat below), not the production result.
-
-| method | PSNR ↑ | SSIM ↑ | MS-SSIM ↑ | FSIM ↑ | BT-RMSE (K) ↓ |
-|---|---|---|---|---|---|
-| **trained IFNet** | **26.39** | **0.929** | **0.912** | **0.961** | **6.80** |
-| linear blend | 26.19 | 0.889 | 0.872 | 0.954 | 6.97 |
-| TV-L1 + warp | 25.53 | 0.889 | 0.872 | 0.951 | 7.50 |
-
-*Cross-validation:* 18 / 40 methods execute on the synthetic cube; the rest need real
-multi-satellite data and register as `skipped`. Full table + reproduce steps in
-[`RESULTS.md`](RESULTS.md); model details/limitations in [`MODEL_CARD.md`](MODEL_CARD.md).
-
-> **Honest scope.** The demo trains a ~0.05 M IFNet for a few hundred CPU steps on synthetic
-> data purely to prove the whole pipeline wires together and emits *real numbers* end-to-end —
-> it is **not** expected to beat the prior-art bar (Vandal & Nemani 2021: sub-K RMSE, SSIM ≥
-> 0.933). Production quality needs **GPU training on multi-day real satellite sequences**.
-
----
-
-## Architecture
-
-Six-stage monorepo — **data engineering → models → training → inference → validation →
-serving/web** — glued by authoritative in-code contracts. Full design, citations to the six
-research reports, and diagrams are in **[ARCHITECTURE.md](ARCHITECTURE.md)**; the exact
-interfaces each stage implements are in **[CONTRACTS.md](CONTRACTS.md)**.
-
-```
-raw .nc/.h5 (GOES / Himawari / GK-2A / INSAT)
-   └─► VirtualiZarr / kerchunk (zero-copy refs) ─► regrid (cached pyresample KDTree) + BT + normalize
-        └─► Zarr v3 cube (time,y,x) bt float32 K ─► TripletDataset ─► RIFE / IFNet (intermediate flow)
-             └─► interpolate ─► CF NetCDF ─► validate (fixed-K metrics, 40 methods) ─► precompute
-                  └─► per-frame tiles + PMTiles + all-intra video + manifest.json ─► web dashboard
+Frontend dependency installation:
+```bash
+cd frontend
+npm install
+cd ..
 ```
 
-Three correctness guarantees are baked into the contracts:
+## 7. Running the Application
 
-1. **Fixed physical metric range (P1)** — every full-reference metric uses the shared Kelvin
-   `data_range` `BT_DATA_RANGE_K = 140 K` (180–320 K). Per-image min/max is forbidden — it
-   hides radiometric (warm/cold-bias, contrast) errors.
-2. **Per-frame tile sources (P2)** — a single raster PMTiles archive is addressed only by
-   `z/x/y` and cannot select a timestamp, so **every frame has its own tile pyramid / PMTiles
-   archive**; the timeline slider switches the active frame's source.
-3. **Batched `t` ONNX export** — the timestep input `t` is shaped `[B,1]` and listed in
-   `dynamic_axes` so Triton dynamic batching works.
-
----
-
-## Multi-satellite data strategy
-
-Grounded in [`research/02_satellite_data.md`](research/02_satellite_data.md) — **38 catalogued
-datasets / access methods**. The world's GEO satellites form a *ring* whose limbs overlap, and
-polar orbiters cut across all of them — enabling train-on-densest / test-on-every-other /
-truth-from-overpasses.
-
-| Phase | Dataset(s) | Band / λ | Cadence | Access |
-|---|---|---|---|---|
-| **Primary training** | GOES-19 ABI **C13** | 10.3 µm | 10 min | anon S3 `noaa-goes19` (`.nc`) |
-| **Secondary / diversity** | Himawari-9 AHI **B13**, GK-2A AMI **IR105** | 10.4 / 10.5 µm | 10 min | anon S3 (`.nc`) |
-| **Deployment target** | **INSAT-3DS / 3DR TIR1** | 10.8 µm | ~30 min | MOSDAC / EUMETSAT (`.h5`) |
-| **Independent truth** | MODIS B31, VIIRS M15, Sentinel-3 SLSTR S8; Meteosat IODC, FY-4B, Electro-L | ~10.8–11 µm | overpass / various | S3 / data stores |
-
-Fastest access: anonymous S3 via `s3fs`/`fsspec` straight into `xarray` — no download, no
-credentials, lazy chunked reads — virtualized with kerchunk/VirtualiZarr for O(1) chunk reads.
-GOES/Himawari (`.nc`) and INSAT (`.h5`) both satisfy the PS's NetCDF/HDF5 I/O requirement.
-
----
-
-## Validation — 40 cross-validation methods
-
-Far beyond "SSIM/MSE/PSNR/FSIM" — see [`research/05_validation.md`](research/05_validation.md)
-and [`RESULTS.md`](RESULTS.md). A layered suite (pixel/structure, motion/temporal, nowcasting
-skill, TIR-domain) plus an explicit **40-method** robustness framework:
-leave-the-middle-out on dense GOES-19/Himawari, cross-satellite verification, polar-orbiter
-independent truth, triple collocation, baseline/ablation comparisons, stratified breakdowns,
-and dual-implementation metric agreement. Headline set: PSNR, SSIM, MS-SSIM, FSIM,
-**BT-RMSE (K)**, CSI@235 K, FSS@scale, optical-flow EPE — all on the fixed Kelvin range (P1).
-
----
-
-## Web dashboard
-
-Vite + React + TypeScript, **MapLibre GL JS + deck.gl**, raster **PMTiles**, uPlot — see
-[`research/04_web_viz.md`](research/04_web_viz.md). A dark mission-control UI with synced
-**ground-truth-vs-interpolated** swipe/side-by-side compare, a unified scrubbable timeline,
-an optical-flow vector overlay, an error-heatmap toggle, and a live per-frame metric HUD.
-
-The dashboard ships a **genuine precomputed scene** (`web/public/data/demo-0001/`, real IFNet
-output from `make demo`) and loads it by default — manifest + per-frame WebP + all-intra MP4s
-+ flow overlays. It reads the manifest, builds the timeline from `frames[]`, and switches the
-active raster source per slider tick (P2); when a frame has no tile pyramid it falls back to a
-deck.gl BitmapLayer over the frame image (the path the embedded scene uses).
-
----
-
-## Repository layout
-
-```
-frameflow/
-  constants.py       # shared constants: band specs, FIXED metric range (P1), grid, tiles, S3 templates
-  contracts.py       # AUTHORITATIVE contracts: GridSpec, CubeSchema, Sample, .nc schema, Manifest, validate_manifest
-  config.py          # typed Data/Model/Train/Infer/Validate/Serve configs (Hydra-backed)
-  synthetic.py       # working synthetic moving-cloud BT generator (numpy+xarray+zarr)
-  cli.py             # Typer CLI: synth / ingest / train / interpolate / validate / precompute / serve / demo
-  data/              # access + ingest (Zarr cube, kerchunk refs) + preprocess (BT, regrid) + TripletDataset
-  models/            # VFIModel base + RIFE/IFNet, EMA-VFI, IFRNet, Super-SloMo, FILM + classical baselines
-  train/             # losses (Charbonnier/census/MS-SSIM/gradient) + Lightning trainer
-  infer/             # interpolate_pair / interpolate_recursive (.nc out) + ONNX/TensorRT export
-  validate/          # fixed-K metrics + the 40-method CrossValSuite
-  viz/  serve/  precompute.py   # render/tiles/video/flow + FastAPI app + the O(1) precompute → manifest
-configs/             # Hydra YAMLs (config.yaml + data/model/train/infer/validate/serve groups)
-scripts/
-  demo.py            # the `make demo` end-to-end target
-  embed_demo_scene.py# copy a compact, browser-valid REAL scene into web/public/data/
-tests/               # conftest + test_<area>.py  (173 passed / 1 skipped, fully offline)
-web/                 # Vite + React + TS dashboard (MapLibre + deck.gl + uPlot)
-research/            # the six deep-research reports grounding every decision (01…06)
-ARCHITECTURE.md  CONTRACTS.md  MODEL_CARD.md  RESULTS.md  pyproject.toml  Makefile
+Backend:
+```bash
+.\.venv\Scripts\python -m uvicorn backend.main:app --port 8000
 ```
 
-Module ownership and directory boundaries are tabulated in [CONTRACTS.md §2](CONTRACTS.md).
+Frontend:
+```bash
+cd frontend
+npm run dev
+```
 
----
+Workflow configuration:
+1. upload Frame T0
+2. upload Frame T2
+3. choose timestep
+4. generate intermediate frame
+5. inspect confidence proxy
+6. view output
 
-## Tech stack
+## 8. API
 
-| Layer | Tools |
-|---|---|
-| **Data** | xarray · Zarr v3 · netCDF4 / h5py · kerchunk / VirtualiZarr · s3fs / fsspec · pyresample · rioxarray / rasterio · dask |
-| **Model / Train** | PyTorch · Lightning · torchmetrics · piq · Hydra / OmegaConf |
-| **Inference / Serve** | ONNX (opset 17) → TensorRT FP16 · FastAPI · uvicorn · (Triton dynamic batching) |
-| **Validation** | NumPy / SciPy · piq · OpenCV (TV-L1 / Farnebäck) · the 40-method suite |
-| **Viz / Web** | Vite · React · TypeScript · MapLibre GL JS · deck.gl · raster PMTiles · uPlot · Tailwind |
-| **Tooling** | ruff · pytest · GitHub Actions CI (Python + web) |
+Reference: `docs/API.md`
 
----
+| Method | Path | Purpose | Required Inputs | Response Structure |
+| :--- | :--- | :--- | :--- | :--- |
+| **GET** | `/health` | Check configuration state | None | Server and CUDA status |
+| **GET** | `/model/info` | RIFE model details | None | Device and model variants |
+| **POST**| `/interpolate` | Generate intermediate frame | `frame0`, `frame1`, `timestep` | Generated and confidence map URLs |
+| **POST**| `/evaluate` | Scientific quantitative evaluation | `frame0`, `ground_truth`, `frame2` | MAE, RMSE, PSNR, SSIM comparisons |
 
-## Deployment
+## 9. Evaluation Methodology
 
-The serving substrate is **O(1) by construction**: all expensive work happens **once**,
-offline, in `precompute`, persisting immutable, directly-addressable static artifacts
-(per-frame XYZ tiles + **PMTiles** + all-intra video + a validated `manifest.json`). The web
-app then only issues constant-time range GETs against immutable files.
+Core experiment:
+```text
+    T0 + T2
+       ↓
+    RIFE
+       ↓
+    predicted T1
+       ↓
+    compare with actual T1
+```
 
-- **Static frontend** → **Cloudflare Pages** / **Vercel** (`cd web && npm run build`, deploy
-  `web/dist/`). The embedded `demo-0001` scene makes the deployed dashboard self-contained.
-- **Artifacts / tiles** → **Cloudflare R2** (or any object store + CDN). **PMTiles** serve a
-  whole per-frame pyramid from a single immutable object via HTTP range requests — **O(1)**,
-  no tile server.
-- **Optional on-demand interpolation** → the FastAPI app (`frameflow serve`) exposes a
-  content-addressed `/interpolate` endpoint backed by the ONNX/TensorRT model (FP16; never
-  INT8) with Triton dynamic batching — used only when a frame isn't already precomputed.
+Baseline:
+```text
+    T0 + T2
+       ↓
+    linear interpolation
+       ↓
+    predicted T1
+       ↓
+    compare with actual T1
+```
 
-CI (`.github/workflows/ci.yml`) runs two jobs on every push/PR: **python** (ruff + the full
-offline pytest suite on CPU-only torch) and **web** (`npm ci && npm run build`).
+Metrics:
+- MAE (lower is better)
+- RMSE (lower is better)
+- PSNR (higher is better)
+- SSIM (higher is better)
 
----
+## 10. Real GOES RGB Validation
 
-## Status
+Dataset: GOES-East / GOES-16 (Hurricane Ian)
 
-The foundation and all six module areas (data, models, train, infer, validate, serve/viz,
-web) are implemented and verified: `make demo` runs the whole pipeline end-to-end and writes a
-`validate_manifest`-clean scene; the test suite is **173 passed / 1 skipped** and **ruff
-clean**; the dashboard builds green and ships a real precomputed scene. Real quality is a
-matter of GPU training on real multi-day data — every hook (GOES-19 / Himawari-9 / GK-2A /
-INSAT-3DS) runs through the same pipeline as the synthetic demo.
+These are 10 non-overlapping temporal samples from **ONE** Hurricane Ian temporal event.
 
----
+Validated aggregate:
 
-<div align="center">
+**RIFE:**
+- MAE: 8.598
+- PSNR: 24.840 dB
+- SSIM: 0.8109
 
-*License: MIT (see [`pyproject.toml`](pyproject.toml)). Built for ISRO BAH 2026 PS-12.*
-**[ARCHITECTURE.md](ARCHITECTURE.md) · [CONTRACTS.md](CONTRACTS.md) · [MODEL_CARD.md](MODEL_CARD.md) · [RESULTS.md](RESULTS.md) · [research/](research/)**
+**Linear:**
+- MAE: 17.748
+- PSNR: 19.533 dB
+- SSIM: 0.6810
 
-</div>
+RIFE outperformed linear interpolation on all 10 non-overlapping samples.
+
+*Limitation*: These samples come from one temporal event and therefore do not establish cross-event generalization.
+
+## 11. GOES-16 ABI Band 13
+
+- Product: GOES-16 ABI Level-2 CMIP
+- Variable: CMI
+- Units: Kelvin
+- Band: 13
+- Native dimensions: 1500 × 2500
+- Evaluated crop: 512 × 512
+- Crop: rows 500:1012, columns 1000:1512
+
+`_FillValue = -1` is masked explicitly during evaluation to secure valid geometric boundaries.
+
+**Normalization:**
+- 180 K → 330 K
+- fixed evaluation range = 150 K
+
+**RIFE Compatibility Transformation:**
+```text
+    Band 13 single-channel normalized field
+             ↓
+    replicate to 3 channels
+             ↓
+    pretrained RIFE HDv3
+             ↓
+    take one output channel
+             ↓
+    denormalize back to Kelvin
+```
+*(This does not modify the RIFE architecture. Channel replication adds no additional information).*
+
+Validated Band 13 Result:
+
+**RIFE:**
+- MAE: 0.358 K
+- RMSE: 0.766 K
+- PSNR: 45.836 dB
+- SSIM: 0.9925
+
+**Linear:**
+- MAE: 1.688 K
+- RMSE: 4.544 K
+- PSNR: 30.373 dB
+- SSIM: 0.8735
+
+*(This represents Band-13 brightness-temperature reconstruction MAE tested within the evaluated Hurricane Ian crop. It does not predict near-surface atmospheric temperature accuracy).*
+
+## 12. Confidence
+
+**Interpolation Confidence Proxy**
+This serves strictly as a structural consistency estimate derived from the interpolation/warping reconstruction behavior.
+
+Reference: `docs/CONFIDENCE_METHOD.md`
+
+## 13. Performance
+
+Model/kernel inference time natively isolates from total API/browser processing latency. Hardware constraints bind prediction latency independently.
+
+## 14. Testing
+
+Framework verification natively handled via:
+- `pytest`
+- backend tests
+- frontend build (`npm run build`)
+- browser E2E visual verifications.
+
+## 15. Data and Model Weights
+
+Large files are intentionally excluded from Git:
+```text
+data/satellite/raw/
+data/satellite/validation/
+*.nc
+*.gif
+*.mp4
+models/rife/
+outputs/
+```
+Reference `docs/REPRODUCIBILITY.md` for explicit acquisition links natively covering dataset components.
+
+## 16. Reproducibility
+
+For reproducibility, see `docs/REPRODUCIBILITY.md`.
+
+## 17. Limitations
+
+- validation has limited event diversity
+- current Band 13 experiment uses a 512×512 crop
+- pretrained RIFE has not been fine-tuned for satellite imagery
+- confidence is a proxy, not calibrated probability
+- RGB and Band 13 metric values should not be compared directly
+- current validation does not establish operational forecasting
+- current experiments do not establish cross-event generalization
+- The current results demonstrate feasibility of satellite temporal interpolation; they do not establish operational meteorological performance.
+
+## 18. Roadmap
+
+- [x] RIFE integration
+- [x] preprocessing
+- [x] confidence proxy
+- [x] evaluation pipeline
+- [x] FastAPI backend
+- [x] React dashboard
+- [x] browser E2E
+- [x] real GOES RGB validation
+- [x] GOES Band-13 prototype
+- [ ] cross-event Band-13 validation
+- [ ] satellite-specific fine-tuning
+- [ ] pretrained vs fine-tuned comparison
+
+## 19. Project Status
+
+Current status: Research prototype demonstrating the feasibility of satellite temporal frame interpolation.
+
+## 20. Citation / References
+
+Huang, Z., Zhang, T., Heng, W., Shi, B., & Zhou, S. (2022). Real-Time Intermediate Flow Estimation for Video Frame Interpolation. In Proceedings of the European Conference on Computer Vision (ECCV).
+
+## 21. License
+
+License not yet specified.
+
+For reproducibility, see `docs/REPRODUCIBILITY.md`.
